@@ -40,17 +40,24 @@ async def send_message(
 
     The AI will interpret natural language and execute task operations as needed.
     """
+    print(f"\n{'='*60}")
+    print(f"[ROUTER] Chat endpoint called")
+    print(f"[ROUTER] User: {current_user.id}")
+    print(f"[ROUTER] Message: {request.message[:50]}")
+    print(f"{'='*60}\n")
+
     logger.info(f"Chat message from user {current_user.id}: {request.message[:50]}...")
 
     try:
+        print("[ROUTER] Creating ChatService...")
         chat_service = ChatService(db)
+        print("[ROUTER] ChatService created, calling process_message...")
         result = chat_service.process_message(
             user_id=current_user.id,
             message=request.message,
             conversation_id=request.conversation_id
         )
 
-        # Convert tool_calls to schema format
         tool_calls = [
             ToolCallSchema(
                 id=tc["id"],
@@ -70,10 +77,17 @@ async def send_message(
         )
 
     except Exception as e:
-        logger.error(f"Chat error for user {current_user.id}: {str(e)}")
+        import traceback
+        error_details = traceback.format_exc()
+        logger.error(f"Chat error: {str(e)}")
+        logger.error(f"Full traceback:\n{error_details}")
+        print(f"\n{'='*60}")
+        print(f"CHAT ERROR:")
+        print(f"{error_details}")
+        print(f"{'='*60}\n")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="An error occurred processing your request. Please try again."
+            detail=f"Chat error: {str(e)}"
         )
 
 
@@ -84,7 +98,6 @@ async def list_conversations(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_session)
 ):
-    """List all conversations for the current user."""
     conversation_service = ConversationService(db)
     conversations, total = conversation_service.list_conversations(
         user_id=current_user.id,
@@ -92,7 +105,6 @@ async def list_conversations(
         limit=limit
     )
 
-    # Build response
     conv_summaries = []
     for conv in conversations:
         message_count = conversation_service.get_message_count(conv.id)
@@ -127,10 +139,8 @@ async def get_conversation(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_session)
 ):
-    """Get a specific conversation with all messages."""
     conversation_service = ConversationService(db)
 
-    # Get conversation (validates user ownership)
     conversation = conversation_service.get_conversation(
         conversation_id=conversation_id,
         user_id=current_user.id
@@ -142,14 +152,12 @@ async def get_conversation(
             detail="Conversation not found"
         )
 
-    # Get messages
     messages = conversation_service.get_messages(
         conversation_id=conversation_id,
         limit=limit,
         before_id=before
     )
 
-    # Build response
     message_schemas = []
     for msg in messages:
         tool_calls = None
@@ -197,7 +205,6 @@ async def delete_conversation(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_session)
 ):
-    """Delete a conversation and all its messages."""
     conversation_service = ConversationService(db)
 
     success = conversation_service.delete_conversation(
@@ -212,3 +219,4 @@ async def delete_conversation(
         )
 
     return None
+

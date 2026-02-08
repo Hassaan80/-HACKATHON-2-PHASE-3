@@ -47,9 +47,17 @@ class ChatService:
     def _create_openai_client(self) -> Optional[OpenAI]:
         """Create OpenAI client if API key is available."""
         api_key = os.getenv("OPENAI_API_KEY")
-        if not api_key or api_key.startswith("sk-your"):
+        print(f"[CHAT] OpenAI API key present: {bool(api_key)}")
+        if not api_key or api_key.startswith("sk-your") or len(api_key) < 20:
+            print(f"[CHAT] OpenAI client NOT created - invalid or missing API key")
             return None
-        return OpenAI(api_key=api_key)
+        try:
+            client = OpenAI(api_key=api_key)
+            print(f"[CHAT] OpenAI client created successfully")
+            return client
+        except Exception as e:
+            print(f"[CHAT] Failed to create OpenAI client: {e}")
+            return None
 
     def process_message(
         self,
@@ -68,10 +76,20 @@ class ChatService:
         Returns:
             dict with response, conversation_id, and tool_calls
         """
-        # Get or create conversation
-        conversation, is_new = self.conversation_service.get_or_create_conversation(
-            user_id, conversation_id
-        )
+        print(f"\n[CHAT] process_message called - user_id={user_id}, message='{message[:50]}'")
+
+        try:
+            # Get or create conversation
+            print("[CHAT] Getting/creating conversation...")
+            conversation, is_new = self.conversation_service.get_or_create_conversation(
+                user_id, conversation_id
+            )
+            print(f"[CHAT] Conversation: {conversation.id}, is_new={is_new}")
+        except Exception as e:
+            print(f"[CHAT] ERROR in get_or_create_conversation: {e}")
+            import traceback
+            traceback.print_exc()
+            raise
 
         # Generate title from first message
         if is_new:
@@ -146,14 +164,22 @@ class ChatService:
         tool_calls_results = []
 
         try:
-            # Initial API call
+            print(f"\n{'='*60}")
+            print(f"Calling OpenAI API...")
+            print(f"Messages: {len(messages)}")
+            print(f"Tools: {len(get_tool_definitions())}")
+            print(f"{'='*60}\n")
+
+            # Initial API call - use gpt-4o-mini (cost-effective and widely available)
             response = self.client.chat.completions.create(
-                model="gpt-4-turbo-preview",
+                model="gpt-4o-mini",
                 messages=messages,
                 tools=get_tool_definitions(),
                 tool_choice="auto",
                 max_tokens=1000
             )
+
+            print(f"OpenAI response received")
 
             assistant_message = response.choices[0].message
 
@@ -215,7 +241,7 @@ class ChatService:
 
                 # Get final response after tool execution
                 final_response = self.client.chat.completions.create(
-                    model="gpt-4-turbo-preview",
+                    model="gpt-4o-mini",
                     messages=messages,
                     max_tokens=500
                 )
@@ -226,7 +252,32 @@ class ChatService:
             return assistant_message.content or "", tool_calls_results
 
         except Exception as e:
-            error_msg = f"I encountered an error processing your request. Please try again."
+            import traceback
+            error_type = type(e).__name__
+            error_str = str(e)
+            print(f"OpenAI Error ({error_type}): {error_str}")
+            print(traceback.format_exc())
+
+            # Provide helpful error messages based on error type
+            if "insufficient_quota" in error_str or "exceeded your current quota" in error_str:
+                error_msg = (
+                    "The AI service quota has been exceeded. "
+                    "Please add credits to your OpenAI account or contact your administrator. "
+                    "You can still use the regular todo features!"
+                )
+            elif "model_not_found" in error_str or "does not exist" in error_str:
+                error_msg = (
+                    "The AI model is not available with this API key. "
+                    "Please contact your administrator to update the OpenAI configuration."
+                )
+            elif "invalid_api_key" in error_str or "Incorrect API key" in error_str:
+                error_msg = (
+                    "The OpenAI API key is invalid. "
+                    "Please contact your administrator to configure a valid API key."
+                )
+            else:
+                error_msg = f"I encountered an error: {error_str[:100]}. Please try again or contact support."
+
             return error_msg, []
 
     def _fallback_response(
@@ -236,11 +287,30 @@ class ChatService:
         user_id: uuid.UUID
     ) -> dict:
         """Provide a fallback response when OpenAI is not available."""
-        response_text = (
-            "I'm sorry, but the AI service is not currently configured. "
-            "Please ensure the OPENAI_API_KEY environment variable is set correctly. "
-            "In the meantime, you can use the direct task API endpoints."
-        )
+        print(f"[CHAT] Using fallback response - OpenAI not available")
+
+        # Parse simple commands
+        message_lower = message.lower()
+
+        if any(word in message_lower for word in ['create', 'add', 'new']) and 'task' in message_lower:
+            response_text = (
+                "I'd love to help you create a task, but the AI service isn't configured yet. "
+                "You can still create tasks directly using the 'New Task' button above!"
+            )
+        elif any(word in message_lower for word in ['list', 'show', 'view']) and 'task' in message_lower:
+            response_text = (
+                "I'd love to show you your tasks, but the AI service isn't configured yet. "
+                "You can view all your tasks in the main todo list above!"
+            )
+        else:
+            response_text = (
+                "Hello! I'm your Todo AI assistant, but I'm currently offline because the OpenAI API key needs to be configured. "
+                "\n\nYou can still use all the regular features:\n"
+                "• Create tasks with the 'New Task' button\n"
+                "• View and manage tasks in the list above\n"
+                "• Mark tasks as complete\n"
+                "\nContact your administrator to enable the AI chat feature."
+            )
 
         # Store the fallback response
         self.conversation_service.add_message(

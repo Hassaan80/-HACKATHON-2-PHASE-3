@@ -48,10 +48,11 @@ export function ConversationHistory({
           <ul className="p-2 space-y-1">
             {conversations.map((conversation) => (
               <li key={conversation.id}>
-                <button
+                {/* Wrapper is now a div, NOT a button */}
+                <div
                   onClick={() => onSelectConversation(conversation.id)}
                   className={clsx(
-                    'w-full flex items-start gap-3 p-3 rounded-lg text-left transition-colors group',
+                    'w-full flex items-start gap-3 p-3 rounded-lg transition-colors group cursor-pointer',
                     currentConversationId === conversation.id
                       ? 'bg-blue-100 dark:bg-blue-900/30'
                       : 'hover:bg-gray-100 dark:hover:bg-gray-700'
@@ -65,6 +66,7 @@ export function ConversationHistory({
                         : 'text-gray-400'
                     )}
                   />
+
                   <div className="flex-1 min-w-0">
                     <p
                       className={clsx(
@@ -77,10 +79,14 @@ export function ConversationHistory({
                       {conversation.title || 'New conversation'}
                     </p>
                     <p className="text-xs text-gray-500 dark:text-gray-400">
-                      {format(new Date(conversation.updatedAt), 'MMM d, h:mm a')}
+                      {format(
+                        new Date(conversation.updatedAt),
+                        'MMM d, h:mm a'
+                      )}
                     </p>
                   </div>
-                  {/* Delete button */}
+
+                  {/* Delete button (now valid HTML) */}
                   <button
                     onClick={(e) => {
                       e.stopPropagation();
@@ -91,7 +97,7 @@ export function ConversationHistory({
                   >
                     <Trash2 className="w-4 h-4 text-red-500" />
                   </button>
-                </button>
+                </div>
               </li>
             ))}
           </ul>
